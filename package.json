@@ -1,0 +1,29 @@
+{
+  "name": "chrome-screenshot-ext",
+  "version": "1.0.0",
+  "description": "网页截屏 + 长截屏（整页滚动截图）Chrome 扩展",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gen:icons": "node scripts/gen-icons.mjs",
+    "build": "node scripts/gen-icons.mjs && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "build:crx": "node scripts/build-crx.mjs",
+    "pack": "npm run build && npm run build:crx"
+  },
+  "dependencies": {
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "2.7.1",
+    "@types/chrome": "0.2.2",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "@vitejs/plugin-react": "6.0.5",
+    "typescript": "7.0.2",
+    "vite": "8.2.0"
+  }
+}

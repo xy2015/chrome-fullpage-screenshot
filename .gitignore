@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.local
+.DS_Store
+# CRX 签名私钥：决定扩展唯一 ID，切勿提交/泄露
+key.pem
+# 构建产物：CRX 安装包（可由 npm run pack 重新生成）
+dist.crx
+
