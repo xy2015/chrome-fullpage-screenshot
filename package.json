@@ -1,6 +1,6 @@
 {
   "name": "chrome-screenshot-ext",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "网页截屏 + 长截屏（整页滚动截图）Chrome 扩展",
   "private": true,
   "type": "module",
@@ -10,6 +10,7 @@
     "dev": "vite",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/stitch.test.ts",
     "build:crx": "node scripts/build-crx.mjs",
     "pack": "npm run build && npm run build:crx"
   },

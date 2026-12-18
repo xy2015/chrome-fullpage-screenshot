@@ -3,7 +3,7 @@ import { defineManifest } from '@crxjs/vite-plugin'
 export default defineManifest({
   manifest_version: 3,
   name: '网页截屏 · 长截屏工具',
-  version: '1.0.0',
+  version: '1.0.1',
   description: '一键截取网页可视区域或整页长截图，支持下载 PNG 与复制到剪贴板。',
   action: {
     default_popup: 'src/popup/index.html',
