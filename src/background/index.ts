@@ -134,12 +134,13 @@ async function neutralizeFixed(tabId: number): Promise<{ fixed: number; sticky: 
             'data-ss-sticky-orig',
             `${cs.position}|${cs.top}|${cs.bottom}|${cs.left}|${cs.right}|${cs.zIndex}`,
           )
-          el.style.setProperty('position', 'static', 'important')
-          el.style.setProperty('top', 'auto', 'important')
-          el.style.setProperty('bottom', 'auto', 'important')
-          el.style.setProperty('left', 'auto', 'important')
-          el.style.setProperty('right', 'auto', 'important')
-          el.style.setProperty('z-index', 'auto', 'important')
+          const style = (el as HTMLElement).style
+          style.setProperty('position', 'static', 'important')
+          style.setProperty('top', 'auto', 'important')
+          style.setProperty('bottom', 'auto', 'important')
+          style.setProperty('left', 'auto', 'important')
+          style.setProperty('right', 'auto', 'important')
+          style.setProperty('z-index', 'auto', 'important')
           sticky++
         }
       }

@@ -13,8 +13,118 @@ export interface StitchResult {
 }
 
 // Chrome 画布安全上限（任一维度 / 面积超过则拆成多张）
-const MAX_DIM = 16384
-const MAX_AREA = 268_000_000 // ≈ 16384^2，保守值
+export const MAX_DIM = 16384
+export const MAX_AREA = 268_000_000 // ≈ 16384^2，保守值
+
+/** 一帧在设备像素画布上的几何信息 */
+export interface TileGeometry {
+  xDev: number
+  yDev: number
+  wDev: number
+  hDev: number
+}
+
+/** 一块输出画布在整图中的位置与尺寸（设备像素） */
+export interface ChunkGeometry {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** 一帧在某块画布内实际绘制的源区域与目标位置（设备像素） */
+export interface TileDraw {
+  sx: number
+  sy: number
+  width: number
+  height: number
+  dx: number
+  dy: number
+}
+
+/** 由参考帧的实际像素尺寸与视口 CSS 尺寸推导设备像素比例（DPR / 页面缩放） */
+export function computeScale(
+  refNaturalWidth: number,
+  refNaturalHeight: number,
+  clientWidth: number,
+  clientHeight: number,
+): number {
+  const scaleX = refNaturalWidth / clientWidth
+  const scaleY = refNaturalHeight / clientHeight
+  return (scaleX + scaleY) / 2
+}
+
+/** 整图设备像素尺寸：滚动尺寸 × scale，且不小于参考帧本身 */
+export function computeTotalSize(
+  scrollWidth: number,
+  scrollHeight: number,
+  scale: number,
+  refNaturalWidth: number,
+  refNaturalHeight: number,
+): { width: number; height: number } {
+  return {
+    width: Math.max(refNaturalWidth, Math.round(scrollWidth * scale)),
+    height: Math.max(refNaturalHeight, Math.round(scrollHeight * scale)),
+  }
+}
+
+/** 一帧按滚动坐标 (x, y) 换算到设备像素画布上的位置 */
+export function tileGeometry(
+  capture: Pick<Capture, 'x' | 'y'>,
+  naturalWidth: number,
+  naturalHeight: number,
+  scale: number,
+): TileGeometry {
+  return {
+    xDev: Math.round(capture.x * scale),
+    yDev: Math.round(capture.y * scale),
+    wDev: naturalWidth,
+    hDev: naturalHeight,
+  }
+}
+
+/**
+ * 规划输出画布分片：整图在画布上限内时只有一块；
+ * 超限时按 MAX_DIM 网格拆分（行优先：先横向一排，再下一排）。
+ */
+export function planChunks(totalWidth: number, totalHeight: number): ChunkGeometry[] {
+  const fits = totalWidth <= MAX_DIM && totalHeight <= MAX_DIM && totalWidth * totalHeight <= MAX_AREA
+  if (fits) return [{ x: 0, y: 0, width: totalWidth, height: totalHeight }]
+  const chunks: ChunkGeometry[] = []
+  for (let y = 0; y < totalHeight; y += MAX_DIM) {
+    const height = Math.min(MAX_DIM, totalHeight - y)
+    for (let x = 0; x < totalWidth; x += MAX_DIM) {
+      const width = Math.min(MAX_DIM, totalWidth - x)
+      chunks.push({ x, y, width, height })
+    }
+  }
+  return chunks
+}
+
+/**
+ * 计算一帧与某块画布的交集绘制参数；不相交返回 null。
+ * 与相邻帧重叠的部分由后绘制者覆盖 → 无缝。
+ */
+export function tileDrawInChunk(tile: TileGeometry, chunk: ChunkGeometry): TileDraw | null {
+  const ix = Math.max(tile.xDev, chunk.x)
+  const iy = Math.max(tile.yDev, chunk.y)
+  const ix2 = Math.min(tile.xDev + tile.wDev, chunk.x + chunk.width)
+  const iy2 = Math.min(tile.yDev + tile.hDev, chunk.y + chunk.height)
+  if (ix2 <= ix || iy2 <= iy) return null
+  return {
+    sx: ix - tile.xDev,
+    sy: iy - tile.yDev,
+    width: ix2 - ix,
+    height: iy2 - iy,
+    dx: ix - chunk.x,
+    dy: iy - chunk.y,
+  }
+}
+
+/** 顶部帧（含导航栏）只画在整图左上角那一块，避免超宽拆分时横向重复 */
+export function isHeaderChunk(chunk: ChunkGeometry): boolean {
+  return chunk.x === 0 && chunk.y === 0
+}
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -52,65 +162,37 @@ export async function stitchCaptures(
 
   // 以内容帧（或顶部帧）首帧推导 DPR。多帧逐个尺寸一致，用首帧代表即可。
   const ref = imgs[0] || headerImg!
-  const scaleX = ref.naturalWidth / clientWidth
-  const scaleY = ref.naturalHeight / clientHeight
-  const scale = (scaleX + scaleY) / 2
-
-  const totalW = Math.max(ref.naturalWidth, Math.round(scrollWidth * scale))
-  const totalH = Math.max(ref.naturalHeight, Math.round(scrollHeight * scale))
+  const scale = computeScale(ref.naturalWidth, ref.naturalHeight, clientWidth, clientHeight)
+  const { width: totalW, height: totalH } = computeTotalSize(
+    scrollWidth,
+    scrollHeight,
+    scale,
+    ref.naturalWidth,
+    ref.naturalHeight,
+  )
 
   // 预计算每帧在设备像素画布上的几何信息
   const tiles = imgs.map((img, i) => ({
     img,
-    xDev: Math.round(captures[i].x * scale),
-    yDev: Math.round(captures[i].y * scale),
-    wDev: img.naturalWidth,
-    hDev: img.naturalHeight,
+    geometry: tileGeometry(captures[i], img.naturalWidth, img.naturalHeight, scale),
   }))
 
-  const drawTiles = (ctx: CanvasRenderingContext2D, cx0: number, cy0: number) => {
-    for (const t of tiles) {
-      const ix = Math.max(t.xDev, cx0)
-      const iy = Math.max(t.yDev, cy0)
-      const ix2 = Math.min(t.xDev + t.wDev, cx0 + ctx.canvas.width)
-      const iy2 = Math.min(t.yDev + t.hDev, cy0 + ctx.canvas.height)
-      if (ix2 <= ix || iy2 <= iy) continue
-      const sx = ix - t.xDev
-      const sy = iy - t.yDev
-      // 绘制整帧的可见子区域；与相邻帧重叠的部分由后绘制者覆盖 → 无缝
-      ctx.drawImage(t.img, sx, sy, ix2 - ix, iy2 - iy, ix - cx0, iy - cy0, ix2 - ix, iy2 - iy)
-    }
-  }
-
-  const fits = totalW <= MAX_DIM && totalH <= MAX_DIM && totalW * totalH <= MAX_AREA
-  if (fits) {
+  const dataUrls: string[] = []
+  for (const chunk of planChunks(totalW, totalH)) {
     const canvas = document.createElement('canvas')
-    canvas.width = totalW
-    canvas.height = totalH
+    canvas.width = chunk.width
+    canvas.height = chunk.height
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('无法创建 2D 画布上下文')
-    drawTiles(ctx, 0, 0)
-    // 顶部帧（含导航栏）最后画到最上方一次 → 导航栏只在第一屏出现
-    if (headerImg) ctx.drawImage(headerImg, 0, 0)
-    return { dataUrls: [canvas.toDataURL('image/png')], width: totalW, height: totalH, chunks: 1 }
-  }
-
-  // 超大页：按 MAX_DIM 网格拆分
-  const dataUrls: string[] = []
-  for (let cy0 = 0; cy0 < totalH; cy0 += MAX_DIM) {
-    const ch = Math.min(MAX_DIM, totalH - cy0)
-    for (let cx0 = 0; cx0 < totalW; cx0 += MAX_DIM) {
-      const cw = Math.min(MAX_DIM, totalW - cx0)
-      const canvas = document.createElement('canvas')
-      canvas.width = cw
-      canvas.height = ch
-      const ctx = canvas.getContext('2d')
-      if (!ctx) throw new Error('无法创建 2D 画布上下文')
-      drawTiles(ctx, cx0, cy0)
-      // 顶部帧只画在覆盖长图顶部的第一块（cy0===0）上
-      if (headerImg && cy0 === 0) ctx.drawImage(headerImg, 0, 0)
-      dataUrls.push(canvas.toDataURL('image/png'))
+    for (const t of tiles) {
+      const draw = tileDrawInChunk(t.geometry, chunk)
+      if (!draw) continue
+      // 绘制整帧的可见子区域；与相邻帧重叠的部分由后绘制者覆盖 → 无缝
+      ctx.drawImage(t.img, draw.sx, draw.sy, draw.width, draw.height, draw.dx, draw.dy, draw.width, draw.height)
     }
+    // 顶部帧（含导航栏）最后画到整图左上角一次 → 导航栏只在第一屏出现
+    if (headerImg && isHeaderChunk(chunk)) ctx.drawImage(headerImg, 0, 0)
+    dataUrls.push(canvas.toDataURL('image/png'))
   }
   return { dataUrls, width: totalW, height: totalH, chunks: dataUrls.length }
 }

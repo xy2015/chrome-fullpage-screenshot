@@ -138,6 +138,7 @@ npm run build:crx    # 将 dist/ 打包为 dist.crx（首次自动生成 key.pem
 npm run pack         # build + build:crx 一步到位
 npm run dev          # Vite 开发模式（带 HMR，仍需在 chrome://extensions "重新加载"）
 npm run typecheck    # tsc 类型检查（CI 推荐）
+npm test             # 拼接几何逻辑单元测试（Node 内置 test，需 Node ≥ 22.6）
 ```
 
 ## 后续可扩展方向
